@@ -31,6 +31,7 @@ import { rejectDotSegments } from "./middlewares/reject-dot-segments.js";
 import { proxyPong } from "./handlers/proxy-pong.js";
 import { handleRunner } from "./internal/play/index.js";
 import { proxySharedAssets } from "./handlers/proxy-shared-assets.js";
+import { errorContext, log, requestContext } from "./logging.js";
 
 const router = Router();
 router.use(cookieParser());
@@ -178,8 +179,26 @@ router.all("{/*splat}", (_req, res) => res.set("Allow", "GET").sendStatus(405));
  */
 export function createHandler() {
   return async (req, res) => {
-    await router(req, res, (/** @type {unknown} */ err) =>
-      handleError(err, req, res)
-    );
+    const context = requestContext(req.url);
+    res.once("close", () => {
+      if (!res.writableFinished) {
+        log(
+          "WARNING",
+          "request_aborted",
+          "Client connection closed before response completed",
+          context
+        );
+      }
+    });
+    await router(req, res, (/** @type {unknown} */ err) => {
+      // Completion errors are handled here and never reach the Sentry wrapper.
+      if (err) {
+        log("ERROR", "request_error", "Request middleware failed", {
+          ...context,
+          ...errorContext(err),
+        });
+      }
+      handleError(err, req, res);
+    });
   };
 }
