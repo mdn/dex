@@ -338,6 +338,107 @@ jobs:
           time gsutil -q -m -h "Cache-Control: public, max-age=3600" rsync -cr gs://${{ vars.GCP_BUCKET_NAME }}/main/static/ gs://${{ vars.GCP_BUCKET_NAME }}/fred/static/
           time gsutil -q -m -h "Cache-Control: public, max-age=3600" rsync -cdrj html,json,txt -y "^static/" out gs://${{ vars.GCP_BUCKET_NAME }}/fred
 
+      # TEMP: unreleased `rucs` branch under test.
+      - name: Checkout rucs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mdn/rucs
+          ref: multi-destination-cp
+          path: mdn/rucs
+          # mdn/rucs is private for now; read-only fine-grained token.
+          token: ${{ secrets.MDN_RUCS_PAT }}
+          persist-credentials: false
+
+      - name: Get rucs commit
+        id: rucs
+        run: echo "sha=$(git -C mdn/rucs rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache rucs binary
+        id: rucs-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mdn/rucs/target/release/rucs
+          key: rucs-${{ runner.os }}-${{ steps.rucs.outputs.sha }}
+
+      - uses: dtolnay/rust-toolchain@5d458579430fc14a04a08a1e7d3694f545e91ce6 # stable
+        if: ${{ steps.rucs-cache.outputs.cache-hit != 'true' }}
+
+      - name: Build rucs
+        if: ${{ steps.rucs-cache.outputs.cache-hit != 'true' }}
+        working-directory: mdn/rucs
+        run: cargo build --release --locked
+
+      # TEMP: one `<name>|<destinations>|<args>` upload per line, each below its own
+      # `experiments/` prefix, so `fred/` and the deploy are unaffected. `all-recheck`
+      # repeats `all` with `--checksums-only`, so it should skip every file.
+      - name: Upload build with rucs to several regions (experiment)
+        id: experiment
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          BUCKET: ${{ vars.GCP_BUCKET_NAME }}
+          VARIANTS: |-
+            single|us|
+            regional|europe-west1 us-west1 asia-east1|
+            all|us europe-west1 us-west1 asia-east1|
+            all-recheck|us europe-west1 us-west1 asia-east1|--checksums-only
+        run: |-
+          set -o pipefail
+          ulimit -n 65536 || true
+          TIMEFORMAT='rucs: %R s real, %U s user, %S s sys'
+          prefix="experiments/$(date -u +%Y%m%d-%H%M%S)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          logs="$RUNNER_TEMP/rucs-multi-region"
+          mkdir -p "$logs"
+          status=0
+          while IFS='|' read -r name regions args; do
+            # `us` is the existing multi-region bucket, the others its regional copies.
+            destinations=()
+            for region in $regions; do
+              case "$region" in
+                us) destinations+=("gs://$BUCKET/$prefix/${name%-recheck}") ;;
+                *) destinations+=("gs://$BUCKET-$region/$prefix/${name%-recheck}") ;;
+              esac
+            done
+            echo "::group::$name"
+            # The job outlives one access token.
+            GCS_ACCESS_TOKEN="$(gcloud auth print-access-token)"
+            export GCS_ACCESS_TOKEN
+            # shellcheck disable=SC2086
+            time mdn/rucs/target/release/rucs rsync -r mdn/fred/out "${destinations[@]}" \
+              --cache-control "public, max-age=3600" \
+              --concurrency 1024 --max-concurrency 4096 $args \
+              --stats-file "$logs/$name.csv" 2>&1 | tee "$logs/$name.log" || status=1
+            echo "::endgroup::"
+            {
+              echo "### $name (${#destinations[@]} destinations${args:+, \`$args\`})"
+              echo '```'
+              grep -E '^(first retry|warning|rucs:)' "$logs/$name.log" | cut -c1-200 || true
+              sed -n '/^\(Uploaded\|Would upload\) /,$p' "$logs/$name.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done <<< "$VARIANTS"
+          exit "$status"
+
+      - name: Upload experiment logs
+        if: ${{ always() && steps.experiment.outputs.prefix }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rucs-multi-region
+          path: ${{ runner.temp }}/rucs-multi-region
+          retention-days: 7
+
+      - name: Delete experiment uploads
+        if: ${{ always() && steps.experiment.outputs.prefix }}
+        continue-on-error: true
+        env:
+          BUCKET: ${{ vars.GCP_BUCKET_NAME }}
+          PREFIX: ${{ steps.experiment.outputs.prefix }}
+        run: |-
+          for bucket in "$BUCKET" "$BUCKET"-{europe-west1,us-west1,asia-east1}; do
+            gcloud storage rm --recursive "gs://$bucket/$PREFIX" || true
+          done
+
       - name: Authenticate with GCP
         if: ${{ ! vars.SKIP_FUNCTION }}
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
