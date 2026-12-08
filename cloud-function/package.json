@@ -29,7 +29,7 @@
   "dependencies": {
     "@adzerk/decision-sdk": "^1.0.0-beta.30",
     "@google-cloud/functions-framework": "^5.0.5",
-    "@sentry/google-cloud-serverless": "^11.20.0",
+    "@sentry/google-cloud-serverless": "^11.23.0",
     "accept-language-parser": "^1.5.0",
     "cookie": "^2.0.2",
     "cookie-parser": "^1.4.7",
