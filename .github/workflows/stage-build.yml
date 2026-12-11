@@ -337,10 +337,17 @@ jobs:
 
       - name: Sync build
         working-directory: mdn/fred
+        env:
+          RUCS: ${{ github.workspace }}/mdn/dex/node_modules/.bin/rucs
         run: |-
-          time gsutil -q -m -h "Cache-Control: public, max-age=3600" cp -r out/static gs://${{ vars.GCP_BUCKET_NAME }}/main/
-          time gsutil -q -m -h "Cache-Control: public, max-age=3600" rsync -cr gs://${{ vars.GCP_BUCKET_NAME }}/main/static/ gs://${{ vars.GCP_BUCKET_NAME }}/fred/static/
-          time gsutil -q -m -h "Cache-Control: public, max-age=3600" rsync -cdrj html,json,txt -y "^static/" out gs://${{ vars.GCP_BUCKET_NAME }}/fred
+          time "$RUCS" rsync -r out/static gs://${{ vars.GCP_BUCKET_NAME }}/main/static \
+            --cache-control "public, max-age=3600" \
+            --skip-unchanged
+          time "$RUCS" rsync -r out gs://${{ vars.GCP_BUCKET_NAME }}/fred \
+            --cache-control "public, max-age=3600" \
+            --gzip-level 6 \
+            --skip-unchanged \
+            --delete-unmatched-destination-objects --keep-unmatched static/
 
       - name: Authenticate with GCP
         if: ${{ ! vars.SKIP_FUNCTION }}
