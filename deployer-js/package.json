@@ -21,7 +21,7 @@
     "yargs": "^18.2.1"
   },
   "devDependencies": {
-    "@mdn/rari": "^1.3.2",
+    "@mdn/rari": "^1.3.3",
     "@types/node": "^24.19.5",
     "@types/yargs": "^17.0.35",
     "c8": "^12.0.0",
