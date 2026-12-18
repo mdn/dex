@@ -31,7 +31,7 @@ import { rejectDotSegments } from "./middlewares/reject-dot-segments.js";
 import { proxyPong } from "./handlers/proxy-pong.js";
 import { handleRunner } from "./internal/play/index.js";
 import { proxySharedAssets } from "./handlers/proxy-shared-assets.js";
-import { errorContext, log, requestContext } from "./logging.js";
+import { errorContext, log, reportError, requestContext } from "./logging.js";
 
 const router = Router();
 router.use(cookieParser());
@@ -197,6 +197,7 @@ export function createHandler() {
           ...context,
           ...errorContext(err),
         });
+        reportError(err);
       }
       handleError(err, req, res);
     });
