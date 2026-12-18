@@ -370,11 +370,28 @@ jobs:
       - name: Setup gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
+      - name: Sync build (dry run)
+        working-directory: mdn/fred
+        env:
+          RUCS: ${{ github.workspace }}/mdn/dex/node_modules/.bin/rucs
+        run: |-
+          "$RUCS" rsync -r out gs://${{ vars.GCP_BUCKET_NAME }}/fred \
+            --cache-control "public, max-age=3600" \
+            --gzip-level 6 \
+            --skip-unchanged \
+            --delete-unmatched-destination-objects --keep-unmatched static/ \
+            --dry-run
+
       - name: Sync build
         working-directory: mdn/fred
+        env:
+          RUCS: ${{ github.workspace }}/mdn/dex/node_modules/.bin/rucs
         run: |-
-          gsutil -q -m -h "Cache-Control: public, max-age=3600" cp -r out/static gs://${{ vars.GCP_BUCKET_NAME }}/fred/
-          gsutil -q -m -h "Cache-Control: public, max-age=3600" rsync -cdrj html,json,txt -y "^static/" out gs://${{ vars.GCP_BUCKET_NAME }}/fred
+          "$RUCS" rsync -r out gs://${{ vars.GCP_BUCKET_NAME }}/fred \
+            --cache-control "public, max-age=3600" \
+            --gzip-level 6 \
+            --skip-unchanged \
+            --delete-unmatched-destination-objects --keep-unmatched static/
 
       - name: Authenticate with GCP
         if: ${{ ! vars.SKIP_FUNCTION }}
