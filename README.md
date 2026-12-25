@@ -36,3 +36,8 @@ MDN's deployment infrastructure.
 | `npm run test`            | Runs `prettier-check` and `test:libs` (see below)                               |
 | `npm run test:libs`       | Runs the unit test in the `/libs` folder                                        |
 | `npm run tool:legacy`     | Runs the CLI providing the `whatsdeployed` command (see above)                  |
+
+## CI and tooling notes
+
+- The repository uses GitHub Actions for builds and deployment checks.
+- Local development requires Node.js (see `.nvmrc`) and npm.
